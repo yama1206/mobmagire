@@ -138,7 +138,7 @@ input[type=range]{padding:0;width:180px}
 
 <script>
 'use strict';
-const GAME_VERSION='0.21.0';
+const GAME_VERSION='0.22.0';
 const VW=960,VH=600,YS=0.75,W=2000,H=1500;
 const VIEW_HX=VW/2+20,VIEW_HY=VH/YS/2+20;
 const WALK=72,RUN=150,PUNCH_CD=1.5,PUNCH_T=0.42,PUNCH_HIT=0.15,STUN_T=3,PUNCH_RANGE=36;
@@ -274,8 +274,8 @@ const MODES=[
   info:G=>`赤 ${G.ts[0]} − ${G.ts[1]} 青（${G.set.goal}点先取）`,
   check(G){for(let t=0;t<2;t++)if(G.ts[t]>=G.set.goal)return{title:(t?'青':'赤')+'チームの勝ち！',lines:teamLines(G),w:G.plist.filter(p=>p.team===t).map(p=>p.pid)};return null},
   timeUp(G){const[r,b]=G.ts;return{title:r===b?'引き分け！':(r>b?'赤':'青')+'チームの勝ち！',lines:teamLines(G),w:r===b?[]:G.plist.filter(p=>p.team===(r>b?0:1)).map(p=>p.pid)}}},
- {id:'thief',name:'泥棒だーれだ',ready:1,desc:'1人だけが泥棒（本人にだけ通知）。泥棒は宝箱の近くでKを押して盗みます。3つ盗めば泥棒の勝ち。警察は泥棒をパンチすれば勝ち。警察どうしでパンチすると自分がよろめきます。宝箱は警察1人につき1.5個（端数切り上げ）。アイテムは泥棒だけが使えます。',
-  def:{npc:40,time:240,respawn:5,npcOnHit:'stay',npcReact:'flee',refill:false,skinMode:'uniform',items:true,goal:3,thiefItems:true},
+ {id:'thief',name:'泥棒だーれだ',ready:1,desc:'1人だけが泥棒（本人にだけ通知）。泥棒は宝箱の近くでKを押して盗みます。3つ盗めば泥棒の勝ち。警察は泥棒をパンチすれば勝ち。警察どうしでパンチすると自分がよろめきます。宝箱は警察1人につき1.5個（端数切り上げ）。アイテムは泥棒だけが使えます。キャラは選べず、最初の見た目からランダムになります。',
+  def:{npc:40,time:240,respawn:5,npcOnHit:'stay',npcReact:'flee',refill:false,skinMode:'uniform',items:true,goal:3,thiefItems:true,randomSkin:true},
   setup(G){const th=pick(G.plist);G.plist.forEach(p=>p.role=p===th?'thief':'police');G.stolen=0;G.thief=th;G.objs.chests=thiefChests(G).map(s=>({x:s.x,y:s.y,open:false}))},
   isEnemy:(G,a,b)=>a.role!==b.role,
   onKill(G,a,v){if(v.role==='thief')G.pend={title:'警察の勝ち！',lines:[`泥棒は ${v.name}（${SKINS[v.skin].n}）でした`,`捕まえたのは ${a?a.name:'?'}`],w:G.plist.filter(p=>p.role==='police').map(p=>p.pid)}},
@@ -399,7 +399,7 @@ function hostOnData(c,d){
   LB.cpu=Math.min(LB.cpu,8-LB.members.length);lobbyBroadcast();
   if(phase==='game'||phase==='result')sendTo(pid,{t:'wait'});
  }else if(d.t==='in'){if(c.pid)inputs[c.pid]=d}
- else if(d.t==='skin'){const m=LB.members.find(m=>m.pid===c.pid);if(m){m.skin=clamp(d.skin|0,0,SKINS.length-1);lobbyBroadcast()}}
+ else if(d.t==='skin'){const m=LB.members.find(m=>m.pid===c.pid);if(m&&!skinLocked()){m.skin=clamp(d.skin|0,0,SKINS.length-1);lobbyBroadcast()}}
 }
 function hostOnClose(c){if(!c.pid)return;LB.members=LB.members.filter(m=>m.pid!==c.pid);delete conns[c.pid];if(G)playerLeft(c.pid);lobbyBroadcast()}
 function sendTo(pid,m){if(pid===myPid){onMsg(m);return}const c=conns[pid];if(c&&c.open){try{c.send(m)}catch(e){}}}
@@ -428,7 +428,7 @@ function toTitle(){if(G&&G.iv)clearInterval(G.iv);G=null;CL=null;if(peer){try{pe
 function buildSkinGrid(el,onPick){el.innerHTML='';SKINS.forEach((s,i)=>{const own=isOwned(i);if((s.r||s.school)&&!own)return;const d=document.createElement('div');d.dataset.i=i;d.className='skin'+(i===mySkin?' sel':'');if(!own)d.style.opacity='.45';
  const cv2=document.createElement('canvas');cv2.width=54;cv2.height=58;const c2=cv2.getContext('2d');drawChar(c2,27,54,i,Math.PI/2,0,0,0,0,1.25);
  d.appendChild(cv2);d.appendChild(document.createTextNode(own?s.n:'🔒👑'+PRICES[i]));
- d.onclick=()=>{if(!own){openShop();return}mySkin=i;lsSet('mm_skin',i);[...el.children].forEach(c=>c.classList.toggle('sel',+c.dataset.i===i));onPick&&onPick(i)};el.appendChild(d)})}
+ d.onclick=()=>{if(skinLocked())return;if(!own){openShop();return}mySkin=i;lsSet('mm_skin',i);[...el.children].forEach(c=>c.classList.toggle('sel',+c.dataset.i===i));onPick&&onPick(i)};el.appendChild(d)})}
 function refreshSkinViews(){if(phase==='title')buildSkinGrid($('skinsT'));else if(phase==='lobby'&&!shopOpen)showLobby()}
 function openShop(){shopOpen=true;showScreen('shop');renderShop()}
 function closeShop(){shopOpen=false;if(phase==='lobby')showLobby();else{showScreen('title');buildSkinGrid($('skinsT'))}}
@@ -454,7 +454,7 @@ function rollGacha(kind){if(myCrowns<GACHA_COST)return;let pool;
  const g=$(kind==='school'?'gachaRes2':'gachaRes');g.innerHTML='';const cv2=document.createElement('canvas');cv2.width=130;cv2.height=120;drawChar(cv2.getContext('2d'),65,114,i,0,0,0,0,0,2.3);g.appendChild(cv2);
  const sk=SKINS[i],tx=document.createElement('div');tx.innerHTML=(sk.r?`<b style="color:${RCOL[sk.r]};font-size:16px">${RAR[sk.r]}</b><br>`:'<b style="color:#7fe0c0">学園少女シリーズ</b><br>')+`<b style="font-size:20px">${sk.n}</b><br>${isNew?'<b style="color:#ff8">NEW！ スキンが使えるようになりました</b>':`もう持っていた… 王冠${GACHA_COST/2}個が戻りました`}`;
  g.appendChild(tx);renderShop()}
-function showLobby(){phase='lobby';showScreen('lobby');buildSkinGrid($('skinsL'),i=>{if(isHost){const me=LB.members.find(m=>m.pid===myPid);if(me){me.skin=i;lobbyBroadcast();renderLobby()}}else if(hostConn)hostConn.send({t:'skin',skin:i})});renderLobby()}
+function showLobby(){phase='lobby';showScreen('lobby');$('skinsL').style.opacity=skinLocked()?'.35':'';buildSkinGrid($('skinsL'),i=>{if(isHost){const me=LB.members.find(m=>m.pid===myPid);if(me){me.skin=i;lobbyBroadcast();renderLobby()}}else if(hostConn)hostConn.send({t:'skin',skin:i})});renderLobby()}
 function renderLobby(){
  $('lbCode').textContent=LB.solo?'ひとりモード':'部屋コード：'+LB.code;
  const mem=$('lbMem');mem.innerHTML='';
@@ -494,6 +494,7 @@ function startGame(){
  G={md,set,seed,map:genMap(seed),ents:[],em:new Map(),P:{},plist:[],time:set.time,over:false,tick:0,refT:0,objs:{boxes:[],coins:[],chests:[],smokes:[],pkgs:[]},snapE:null,snapO:null};
  const mem=LB.members.map(m=>({pid:m.pid,name:m.name,skin:m.skin,cpu:false}));
  for(let i=0;i<LB.cpu&&mem.length<8;i++)mem.push({pid:'c'+i,name:CPU_NAMES[i],skin:ri(SKINS.length),cpu:true});
+ if(set.randomSkin)for(const m of mem)m.skin=pick(STARTER_SKINS);
  for(const m of mem){G.P[m.pid]={pid:m.pid,name:m.name,skin:m.skin,curSkin:m.skin,cpu:m.cpu,alive:true,left:false,score:0,kills:0,item:0,cd:0,known:new Set(),eid:0,respawnT:-1,team:-1,role:'',ai:{},lastP:(inputs[m.pid]||{}).p|0,lastA:(inputs[m.pid]||{}).a|0}}
  G.plist=Object.values(G.P);
  G.skinPool=G.plist.map(p=>p.skin);G.skinUniq=[...new Set(G.skinPool)];
@@ -721,6 +722,9 @@ function resize(){const s=Math.min(innerWidth/VW,innerHeight/VH),dpr=Math.min(2,
 addEventListener('resize',resize);resize();
 function rrf(c,x,y,w,h,r){c.beginPath();if(c.roundRect)c.roundRect(x,y,w,h,r);else c.rect(x,y,w,h);c.fill()}
 function circ(c,x,y,r){c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()}
+// 最初から使える見た目（動物・ガチャ以外）。泥棒だーれだではこの中からランダムに決まる
+const STARTER_SKINS=SKINS.map((s,i)=>i).filter(i=>!SKINS[i].a&&!SKINS[i].img&&!SKINS[i].r&&!SKINS[i].school);
+function skinLocked(){const md=MODES.find(m=>m.id===LB.mode);return !!(md&&md.def&&md.def.randomSkin)}
 // 警察の見た目（泥棒だーれだ）。si が 1000 以上なら警察の制服
 const POLICE_LOOK={n:'警察',hair:'#2a1a10',shirt:'#1e3c8a',pants:'#14203f',hat:'#16295a',tone:'#f0c49a'};
 function drawChar(c,x,y,si,ang,st,el,ph,now,sc){
