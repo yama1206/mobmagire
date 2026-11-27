@@ -138,7 +138,7 @@ input[type=range]{padding:0;width:180px}
 
 <script>
 'use strict';
-const GAME_VERSION='0.19.0';
+const GAME_VERSION='0.21.0';
 const VW=960,VH=600,YS=0.75,W=2000,H=1500;
 const VIEW_HX=VW/2+20,VIEW_HY=VH/YS/2+20;
 const WALK=72,RUN=150,PUNCH_CD=1.5,PUNCH_T=0.42,PUNCH_HIT=0.15,STUN_T=3,PUNCH_RANGE=36;
@@ -241,6 +241,16 @@ const fl=G=>{G.ts=G.ts.map(v=>Math.floor(v))};
 const ZN='ABC';
 function dropPkg(G,p,x,y){if(!p.carry)return;p.carry=0;p.role='';G.objs.pkgs.push({x,y})}
 
+// 泥棒だーれだ用：宝箱は警察1人あたり1.5個（端数切り上げ）。盗みの目標数より少なくはしない
+function thiefChests(G){
+ const n=Math.max(G.set.goal,Math.ceil((G.plist.length-1)*1.5));
+ const list=G.map.chestSpots.slice(0,n);
+ for(let i=list.length;i<n;i++){for(let k=0;k<200;k++){const x=rr(60,W-60),y=rr(60,H-60);if(isBlocked(G.map,x,y,26))continue;if(k<150&&list.some(s=>Math.hypot(s.x-x,s.y-y)<320))continue;list.push({x,y});break}}
+ return list;
+}
+// アイテムを取れるか：泥棒だーれだでは泥棒だけ（手持ちが空のとき）
+function canTakeItem(p){if(!G.set.thiefItems)return true;return p.role==='thief'&&!p.item}
+
 const MODES=[
  {id:'br',name:'バトルロイヤル',ready:1,desc:'全員が敵。パンチされたら脱落。最後の1人が勝ち！',
   def:{npc:40,time:300,respawn:null,npcOnHit:'stay',npcReact:'flee',refill:false,skinMode:'uniform',items:true},
@@ -264,9 +274,9 @@ const MODES=[
   info:G=>`赤 ${G.ts[0]} − ${G.ts[1]} 青（${G.set.goal}点先取）`,
   check(G){for(let t=0;t<2;t++)if(G.ts[t]>=G.set.goal)return{title:(t?'青':'赤')+'チームの勝ち！',lines:teamLines(G),w:G.plist.filter(p=>p.team===t).map(p=>p.pid)};return null},
   timeUp(G){const[r,b]=G.ts;return{title:r===b?'引き分け！':(r>b?'赤':'青')+'チームの勝ち！',lines:teamLines(G),w:r===b?[]:G.plist.filter(p=>p.team===(r>b?0:1)).map(p=>p.pid)}}},
- {id:'thief',name:'泥棒だーれだ',ready:1,desc:'1人だけが泥棒（本人にだけ通知）。泥棒は宝箱の近くでKを押して盗みます。3つ盗めば泥棒の勝ち。警察は泥棒をパンチすれば勝ち。警察どうしでパンチすると自分がよろめきます。',
-  def:{npc:40,time:240,respawn:5,npcOnHit:'stay',npcReact:'flee',refill:false,skinMode:'uniform',items:true,goal:3},
-  setup(G){const th=pick(G.plist);G.plist.forEach(p=>p.role=p===th?'thief':'police');G.stolen=0;G.thief=th;G.objs.chests=G.map.chestSpots.map(s=>({x:s.x,y:s.y,open:false}))},
+ {id:'thief',name:'泥棒だーれだ',ready:1,desc:'1人だけが泥棒（本人にだけ通知）。泥棒は宝箱の近くでKを押して盗みます。3つ盗めば泥棒の勝ち。警察は泥棒をパンチすれば勝ち。警察どうしでパンチすると自分がよろめきます。宝箱は警察1人につき1.5個（端数切り上げ）。アイテムは泥棒だけが使えます。',
+  def:{npc:40,time:240,respawn:5,npcOnHit:'stay',npcReact:'flee',refill:false,skinMode:'uniform',items:true,goal:3,thiefItems:true},
+  setup(G){const th=pick(G.plist);G.plist.forEach(p=>p.role=p===th?'thief':'police');G.stolen=0;G.thief=th;G.objs.chests=thiefChests(G).map(s=>({x:s.x,y:s.y,open:false}))},
   isEnemy:(G,a,b)=>a.role!==b.role,
   onKill(G,a,v){if(v.role==='thief')G.pend={title:'警察の勝ち！',lines:[`泥棒は ${v.name}（${SKINS[v.skin].n}）でした`,`捕まえたのは ${a?a.name:'?'}`],w:G.plist.filter(p=>p.role==='police').map(p=>p.pid)}},
   interact(G,p,e){if(p.role!=='thief')return false;for(const c of G.objs.chests)if(!c.open&&dist(e,c)<36){c.open=true;G.stolen++;G.lastSteal={x:c.x,y:c.y,t:G.time};toastAll(`宝箱が盗まれた！（${G.stolen}/${G.set.goal}）`);return true}return false},
@@ -471,7 +481,7 @@ function randPt(e,r){for(let k=0;k<20;k++){const x=e.x+rr(-r,r),y=e.y+rr(-r,r);i
 function npcSkin(){const s=G.set;if(s.skinMode==='prop')return pick(G.skinPool);if(s.skinMode==='weights'&&s.skinWeights){let t=0;for(const w of s.skinWeights)t+=w;let r=rnd()*t;for(let i=0;i<s.skinWeights.length;i++){r-=s.skinWeights[i];if(r<=0)return i}}return pick(G.skinUniq)}
 function addEnt(x,y,skin,pid){const e={id:newId(),x,y,ang:rnd()*6.28,st:ST.IDLE,stT:0,dur:0,skin,pid:pid||null,aiT:0,m:0};G.ents.push(e);G.em.set(e.id,e);return e}
 function spawnNpc(avoid){const p=spawnPoint(avoid);addEnt(p.x,p.y,npcSkin(),null)}
-function spawnPlayer(p){const s=spawnPoint(true);const e=addEnt(s.x,s.y,p.curSkin,p.pid);p.eid=e.id;p.alive=true;p.respawnT=-1}
+function spawnPlayer(p){const s=spawnPoint(true);const e=addEnt(s.x,s.y,p.curSkin,p.pid);if(p.role==='police')e.uni=1;p.eid=e.id;p.alive=true;p.respawnT=-1}
 function canSee(v,a){return Math.abs(a.x-v.x)<VIEW_HX&&Math.abs(a.y-v.y)<VIEW_HY&&losClear(v.x,v.y,a.x,a.y)}
 function losClear(x1,y1,x2,y2){for(const b of G.map.houses)if(segRect(x1,y1,x2,y2,b))return false;for(const s of G.objs.smokes)if(segPtDist(x1,y1,x2,y2,s.x,s.y)<s.r*0.8)return false;return true}
 function toastP(p,s){if(!p.cpu&&!p.left)sendTo(p.pid,{t:'msg',s})}
@@ -528,7 +538,7 @@ function controlEnt(p,e,inp,dt){
 }
 function doAction(p,e){
  if(G.md.interact&&G.md.interact(G,p,e))return;
- for(const b of G.objs.boxes)if(b.on&&dist(e,b)<30){b.on=false;b.t=25;p.item=1+ri(3);toastP(p,`${ITEMS[p.item]} を手に入れた！（Kで使う）`);return}
+ if(canTakeItem(p))for(const b of G.objs.boxes)if(b.on&&dist(e,b)<30){b.on=false;b.t=25;p.item=1+ri(3);toastP(p,`${ITEMS[p.item]} を手に入れた！（Kで使う）`);return}
  if(p.item)useItem(p,e);
 }
 function useItem(p,e){
@@ -610,7 +620,7 @@ function cpuThink(p,e,dt){
  if(ai.guessT<=0){ai.guessT=rr(4,10)*(p.role==='thief'||p.role==='hider'?3:1);if(rnd()<0.55){let b=null,bd=170;for(const t of G.ents){if(t===e||t.st===ST.DOWN||isMate(t))continue;const d=dist(e,t);if(d<bd){bd=d;b=t}}if(b){ai.gt=b.id;ai.gtT=4}}}
  if(p.item&&rnd()<dt*0.06){ai.an++;out.a=ai.an;return out}
  let g=G.md.cpuGoal?G.md.cpuGoal(G,p,e):null;
- if(!g&&!p.item){let bd=220;for(const b of G.objs.boxes)if(b.on){const d=dist(e,b);if(d<bd){bd=d;g=b}}}
+ if(!g&&!p.item&&canTakeItem(p)){let bd=220;for(const b of G.objs.boxes)if(b.on){const d=dist(e,b);if(d<bd){bd=d;g=b}}}
  if(g){if(ai.hurryT==null||ai.hurryT<=0){ai.hurry=rnd()<0.3;ai.hurryT=rr(2,5)}ai.hurryT-=dt;const d=go(g.x,g.y,ai.hurry);if(d<22&&!ai.actCd&&!g.noAct){ai.an++;out.a=ai.an;ai.actCd=0.6}return out}
  ai.wT=(ai.wT||0)-dt;const A=G.set.ai;
  if(ai.wT<=0){const r=rnd()*(A.walk+A.idle+A.run);if(r<A.walk){ai.wm=1;ai.wT=rr(...A.walkTime)}else if(r<A.walk+A.idle){ai.wm=0;ai.wT=rr(...A.idleTime)}else{ai.wm=2;ai.wT=rr(...A.runTime)}const pt=randPt(e,400);ai.wx=pt.x;ai.wy=pt.y}
@@ -618,7 +628,7 @@ function cpuThink(p,e,dt){
  return out;
 }
 function sendSnaps(){
- if(!G.snapE){const a=[];for(const e of G.ents)a.push(e.id,e.x|0,e.y|0,Math.round(e.ang*100)/100,e.st,e.skin);G.snapE=a;
+ if(!G.snapE){const a=[];for(const e of G.ents)a.push(e.id,e.x|0,e.y|0,Math.round(e.ang*100)/100,e.st,e.skin+(e.uni?1000:0));G.snapE=a;
   const o=[];for(const b of G.objs.boxes)if(b.on)o.push(1,b.x|0,b.y|0);for(const c of G.objs.coins)o.push(2,c.x|0,c.y|0);for(const c of G.objs.chests)o.push(c.open?4:3,c.x|0,c.y|0);for(const s of G.objs.smokes)o.push(5,s.x|0,s.y|0);G.md.objs&&G.md.objs(G,o);G.snapO=o}
  const remote=G.tick%2===0;
  for(const p of G.plist){if(p.cpu||p.left)continue;if(p.pid!==myPid&&!remote)continue;
@@ -711,10 +721,13 @@ function resize(){const s=Math.min(innerWidth/VW,innerHeight/VH),dpr=Math.min(2,
 addEventListener('resize',resize);resize();
 function rrf(c,x,y,w,h,r){c.beginPath();if(c.roundRect)c.roundRect(x,y,w,h,r);else c.rect(x,y,w,h);c.fill()}
 function circ(c,x,y,r){c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()}
+// 警察の見た目（泥棒だーれだ）。si が 1000 以上なら警察の制服
+const POLICE_LOOK={n:'警察',hair:'#2a1a10',shirt:'#1e3c8a',pants:'#14203f',hat:'#16295a',tone:'#f0c49a'};
 function drawChar(c,x,y,si,ang,st,el,ph,now,sc){
- const sk=SKINS[si]||SKINS[0];sc=sc||1;
- if(sk.a){c.save();c.translate(x,y);drawAnimal(c,sk,Math.cos(ang),st,el,now/1000+ph,sc);c.restore();return}
- if(sk.img){c.save();c.translate(x,y);drawImgSkin(c,sk,Math.cos(ang),st,el,now/1000+ph,sc);c.restore();return}
+ const uni=si>=1000;if(uni)si-=1000;
+ const sk=uni?POLICE_LOOK:(SKINS[si]||SKINS[0]);sc=sc||1;
+ if(!uni&&sk.a){c.save();c.translate(x,y);drawAnimal(c,sk,Math.cos(ang),st,el,now/1000+ph,sc);c.restore();return}
+ if(!uni&&sk.img){c.save();c.translate(x,y);drawImgSkin(c,sk,Math.cos(ang),st,el,now/1000+ph,sc);c.restore();return}
  const dx=Math.cos(ang),dy=Math.sin(ang),side=Math.abs(dx)>Math.abs(dy)*0.8,back=!side&&dy<0,flip=dx<0;
  const t=now/1000+ph;let bob=0,lg=0;
  if(st===1){bob=Math.abs(Math.sin(t*9))*1.5;lg=Math.sin(t*9)}else if(st===2){bob=Math.abs(Math.sin(t*14))*2.5;lg=Math.sin(t*14)*1.6}
@@ -741,6 +754,7 @@ function drawChar(c,x,y,si,ang,st,el,ph,now,sc){
  else{c.beginPath();c.arc(0,hy-1,8.6,Math.PI,Math.PI*2);c.closePath();c.fill();c.fillRect(-8.6,hy-1,3,6);c.fillRect(5.6,hy-1,3,6)}
  if(!back){c.fillStyle='#222';if(side)c.fillRect(3.5,hy,1.8,2.6);else{c.fillRect(-3.6,hy,1.8,2.6);c.fillRect(1.8,hy,1.8,2.6)}}
  if(sk.hat){c.fillStyle=sk.hat;c.beginPath();c.arc(0,hy-2,8.8,Math.PI,0);c.fill();if(side)c.fillRect(2,hy-3,9,2.5);else if(!back)c.fillRect(-9,hy-3,18,2.5)}
+ if(uni&&!back){c.fillStyle='#ffd34a';c.fillRect(side?1:-4,-21-bob,3,3)}
  if(fist&&!back)drawFist();
  if(st===4){c.fillStyle='#ffe25a';for(let i=0;i<3;i++){const a=t*4+i*2.1;circ(c,Math.cos(a)*9,hy-12+Math.sin(a)*3,1.8)}}
  c.restore();
@@ -891,7 +905,7 @@ function draw(dt,now){
   if(ty>=6&&ty<=8){edgeArrow(c,a,b,ty===7?'#ff6060':ty===8?'#5f95ff':'#eee','ABC'[zi]);zi++}
   else if(ty===9&&me.role==='carry')edgeArrow(c,a,b,'#ff5a4a','📮');}
   if(me.role!=='carry'&&CL.mode==='deliver'&&myE){let best=null,bd=1e9;for(let i=0;i<o.length;i+=3)if(o[i]===10){const d=Math.hypot(o[i+1]-myE.x,o[i+2]-myE.y);if(d<bd){bd=d;best=i}}if(best!=null){const[a,b]=S(o[best+1],o[best+2]);edgeArrow(c,a,b,'#d8ae6e','📦')}}}
- if(myE&&me.alive){let hint='';for(let i=0;i<o.length;i+=3){const ty=o[i];if(ty>=6&&ty<=8||ty===11)continue;if(Math.hypot(o[i+1]-myE.x,o[i+2]-myE.y)>(ty===9?45:30))continue;if(ty===9&&me.role==='carry')hint='K：届ける';else if(ty===10&&me.role!=='carry')hint='K：荷物を持つ';else if(ty===1)hint='K：拾う';else if(ty===2)hint='K：コインを拾う';else if(ty===3&&me.role==='thief')hint='K：盗む'}
+ if(myE&&me.alive){let hint='';for(let i=0;i<o.length;i+=3){const ty=o[i];if(ty>=6&&ty<=8||ty===11)continue;if(Math.hypot(o[i+1]-myE.x,o[i+2]-myE.y)>(ty===9?45:30))continue;if(ty===9&&me.role==='carry')hint='K：届ける';else if(ty===10&&me.role!=='carry')hint='K：荷物を持つ';else if(ty===1&&(CL.mode!=='thief'||me.role==='thief'))hint='K：拾う';else if(ty===2)hint='K：コインを拾う';else if(ty===3&&me.role==='thief')hint='K：盗む'}
   if(!hint&&me.item)hint='';if(hint){const[a,b]=S(myE.x,myE.y);c.font='bold 13px sans-serif';c.lineWidth=3;c.strokeStyle='#000';c.strokeText(hint,a,b+20);c.fillStyle='#fff';c.fillText(hint,a,b+20)}}
 }
 let lastT=performance.now();
